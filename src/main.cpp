@@ -1,3 +1,4 @@
+#include <filesystem>
 #include <Geode/Loader.hpp>
 #include <Geode/utils/cocos.hpp>
 #include <Geode/modify/LevelBrowserLayer.hpp>
@@ -11,6 +12,10 @@
 
 using namespace geode::prelude;
 using namespace gmd;
+
+static std::filesystem::path toStdPath(asp::fs::Path const& path) {
+    return std::filesystem::path(path.native());
+}
 
 static auto IMPORT_PICK_OPTIONS = file::FilePickOptions {
     std::nullopt,
@@ -43,17 +48,19 @@ static arc::Future<file::PickResult> promptExportLevel(L* level) {
     }
     return file::pick(file::PickMode::SaveFile, opts);
 }
+
 template <class L>
 static void onExportFilePick(L* level, file::PickResult result) {
     if (result.isOk()) {
         auto path = std::move(result).unwrap();
         if (!path) return;
+        auto stdPath = toStdPath(*path);
         std::optional<std::string> err;
         if constexpr (std::is_same_v<L, GJLevelList>) {
-            err = exportListAsGmd(level, *path).err();
+            err = exportListAsGmd(level, stdPath).err();
         }
         else {
-            err = exportLevelAsGmd(level, *path).err();
+            err = exportLevelAsGmd(level, stdPath).err();
         }
         if (!err) {
             createQuickPopup(
@@ -77,7 +84,7 @@ static void onExportFilePick(L* level, file::PickResult result) {
         }
     }
     else {
-        FLAlertLayer::create("Error Exporting", result.unwrapErr(), "OK")->show();
+        FLAlertLayer::create("Error Exporting", fmt::format("{}", result.unwrapErr()), "OK")->show();
     }
 }
 
@@ -87,15 +94,16 @@ static void exportMany(std::vector<L*> levels, file::PickResult result) {
         auto optPath = std::move(result).unwrap();
         if (!optPath) return;
         auto path = std::move(*optPath);
+        auto stdDir = toStdPath(path);
         
         std::vector<std::string> errs;
         for (auto level : levels) {
             std::optional<std::string> err;
             if constexpr (std::is_same_v<L, GJLevelList>) {
-                err = exportListAsGmd(level, path / (std::string(level->m_listName) + ".gmdl")).err();
+                err = exportListAsGmd(level, stdDir / (std::string(level->m_listName) + ".gmdl")).err();
             }
             else {
-                err = exportLevelAsGmd(level, path / (std::string(level->m_levelName) + ".gmd")).err();
+                err = exportLevelAsGmd(level, stdDir / (std::string(level->m_levelName) + ".gmd")).err();
             }
             if (err) errs.push_back(*err);
         }
@@ -130,7 +138,7 @@ static void exportMany(std::vector<L*> levels, file::PickResult result) {
         }
     }
     else {
-        FLAlertLayer::create("Error Exporting", result.unwrapErr(), "OK")->show();
+        FLAlertLayer::create("Error Exporting", fmt::format("{}", result.unwrapErr()), "OK")->show();
     }
 }
 
@@ -216,11 +224,12 @@ struct $modify(ImportLayer, LevelBrowserLayer) {
         async::TaskHolder<file::PickResult> exportListener;
     };
 
-    static void importFiles(std::vector<std::filesystem::path> const& paths) {
+    static void importFiles(std::vector<asp::fs::Path> const& paths) {
         for (auto const& path : paths) {
-            switch (getGmdFileKind(path)) {
+            auto stdPath = toStdPath(path);
+            switch (getGmdFileKind(stdPath)) {
                 case GmdFileKind::List: {
-                    auto res = gmd::importGmdAsList(path);
+                    auto res = gmd::importGmdAsList(stdPath);
                     if (res) {
                         LocalLevelManager::get()->m_localLists->insertObject(*res, 0);
                     }
@@ -230,7 +239,7 @@ struct $modify(ImportLayer, LevelBrowserLayer) {
                 } break;
 
                 case GmdFileKind::Level: {
-                    auto res = gmd::importGmdAsLevel(path);
+                    auto res = gmd::importGmdAsLevel(stdPath);
                     if (res) {
                         LocalLevelManager::get()->m_localLevels->insertObject(*res, 0);
                     }
@@ -266,7 +275,7 @@ struct $modify(ImportLayer, LevelBrowserLayer) {
                     importFiles(std::move(result).unwrap());
                 }
                 else {
-                    FLAlertLayer::create("Error Importing", result.unwrapErr(), "OK")->show();
+                    FLAlertLayer::create("Error Importing", fmt::format("{}", result.unwrapErr()), "OK")->show();
                 }
             }
         );
@@ -380,4 +389,3 @@ struct $modify(ExportListLayer, LevelListLayer) {
         );
     }
 };
-
